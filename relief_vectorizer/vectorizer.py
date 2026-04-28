@@ -2,6 +2,7 @@ import cv2
 import numpy as np 
 import geopandas as gpd
 from scipy.ndimage import label
+from shapely.ops import linemerge
 from shapely.geometry import LineString
 from skimage.morphology import skeletonize
 
@@ -42,16 +43,26 @@ def save_to_shp(
             
         pts_set = set(map(tuple, pts))
         start_pt = tuple(pts[0])
+
+        paths = _trace_component(pts_set, dirs, start_pt)
         
-        ordered = _trace_component(pts_set, dirs, start_pt)
-        if len(ordered) < 2:
+        comp_lines = []
+        for path in paths:
+            if len(path) < 2:
+                continue
+                
+            geo_pts = [geo_cache[pt] for pt in path]
+            comp_lines.append(LineString(geo_pts))
+
+        if not comp_lines:
             continue
-            
-        geo_pts = [geo_cache[pt] for pt in ordered]
-        line = LineString(geo_pts)
         
-        if line.length >= min_len_m:
-            valid_lines.append(line)
+        merged = linemerge(comp_lines)
+        if merged.geom_type == 'MultiLineString':
+            valid_lines.extend(merged.geoms)
+
+        else:
+            valid_lines.append(merged)
 
     if not valid_lines:
         logger.info("No valid lines")
@@ -82,5 +93,7 @@ def process_relief(image_path:str):
     logger.info(f"3. skeleton: {np.sum(skelet)}")
     logger.info(f"4. after remove_bergstriches: {np.sum(contours)}")
     cv2.imwrite("result.png", (result * 255).astype(np.uint8))
-    shape = save_to_shp(result, tfw_path, 'result.shp')
+    shape = save_to_shp(result, tfw_path, 'result_v2.shp')
     return shape
+
+print(process_relief('test.tif'))
